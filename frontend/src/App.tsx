@@ -1,18 +1,24 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './lib/auth';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import NewIncident from './pages/NewIncident';
-import InvestigationView from './pages/InvestigationView';
-import History from './pages/History';
-import ConnectSources from './pages/ConnectSources';
-import Settings from './pages/Settings';
-import LoginPage from './pages/Login';
-import AcceptInvitation from './pages/AcceptInvitation';
-
 import { ProjectProvider } from './contexts/ProjectContext';
 
-// Redirect to /login if not authenticated
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const NewIncident = lazy(() => import('./pages/NewIncident'));
+const InvestigationView = lazy(() => import('./pages/InvestigationView'));
+const History = lazy(() => import('./pages/History'));
+const ConnectSources = lazy(() => import('./pages/ConnectSources'));
+const Settings = lazy(() => import('./pages/Settings'));
+const LoginPage = lazy(() => import('./pages/Login'));
+const AcceptInvitation = lazy(() => import('./pages/AcceptInvitation'));
+
+const PageFallback = () => (
+  <div className="empty-state" style={{ padding: '4rem 1rem' }}>
+    Loading view...
+  </div>
+);
+
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user } = useAuth();
   return user ? <ProjectProvider>{children}</ProjectProvider> : <Navigate to="/login" replace />;
@@ -20,27 +26,28 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
 function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/invites/:token" element={<AcceptInvitation />} />
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <Layout />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<Dashboard />} />
-        <Route path="incidents/new" element={<NewIncident />} />
-        <Route path="incidents/:id" element={<InvestigationView />} />
-        <Route path="incidents" element={<History />} />
-        <Route path="sources" element={<ConnectSources />} />
-        <Route path="settings" element={<Settings />} />
-      </Route>
-      {/* Catch-all */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<PageFallback />}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/invites/:token" element={<AcceptInvitation />} />
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <Layout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<Dashboard />} />
+          <Route path="incidents/new" element={<NewIncident />} />
+          <Route path="incidents/:id" element={<InvestigationView />} />
+          <Route path="incidents" element={<History />} />
+          <Route path="sources" element={<ConnectSources />} />
+          <Route path="settings" element={<Settings />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 

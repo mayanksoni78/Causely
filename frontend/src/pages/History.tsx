@@ -8,14 +8,14 @@ const History = () => {
   const { currentProject } = useProject();
   const { data: incidents = [], isLoading, isError } = useQuery({
     queryKey: ['incidents', currentProject?.id],
-      enabled: !!currentProject?.id,
+    enabled: !!currentProject?.id,
     queryFn: getIncidents,
     refetchInterval: (query) => {
       const data = query.state.data as Incident[];
       if (!data) return 5000;
-      const hasActive = data.some(inc => inc.status === 'investigating' || inc.status === 'queued');
+      const hasActive = data.some((inc) => inc.status === 'investigating' || inc.status === 'queued');
       return hasActive ? 5000 : false;
-    }
+    },
   });
 
   const formatDate = (dateString?: string) => {
@@ -50,12 +50,17 @@ const History = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div>
       <header className="page-header">
-        <h1 className="page-title">Investigation History</h1>
-        <p className="page-subtitle">Past investigations and their findings</p>
+        <div>
+          <h1 className="page-title">Investigation History</h1>
+          <p className="page-subtitle">Past investigations, confidence scores, and verified root cause findings.</p>
+        </div>
+        <Link to="/incidents/new" className="btn btn-primary">
+          Start New Investigation
+        </Link>
       </header>
-      
+
       <div className="page-content">
         <div className="table-wrapper">
           {isError ? (
@@ -63,33 +68,33 @@ const History = () => {
               Unable to load investigation history. Please try refreshing.
             </div>
           ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Title</th>
-                <th>Status</th>
-                <th>Confidence Level</th>
-                <th>Timestamp</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '2rem' }}>Loading...</td>
+                  <th>ID</th>
+                  <th>Title</th>
+                  <th>Status</th>
+                  <th>Confidence Level</th>
+                  <th>Timestamp</th>
+                  <th>Action</th>
                 </tr>
+              </thead>
+              <tbody>
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '2rem' }}>Loading...</td>
+                  </tr>
                 ) : incidents.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="empty-state">
-                      No history available.
+                      No history available yet.
                     </td>
                   </tr>
                 ) : (
                   incidents.map((incident: Incident) => (
                     <tr key={incident.id}>
-                      <td className="mono">{incident.id.slice(0, 8)}</td>
-                      <td>{incident.title}</td>
+                      <td className="mono" style={{ color: 'var(--text-secondary)' }}>{incident.id.slice(0, 8)}</td>
+                      <td style={{ fontWeight: 500 }}>{incident.title}</td>
                       <td>
                         <span className={`badge ${getStatusBadgeClass(incident.status)}`}>
                           {incident.status.replace('_', ' ').toUpperCase()}
@@ -97,15 +102,25 @@ const History = () => {
                       </td>
                       <td>
                         {incident.confidence_score !== undefined && incident.confidence_score !== null ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <span className={`badge ${getConfidenceBadgeClass(
-                              incident.confidence_score >= 0.85 ? 'high' : 
-                              incident.confidence_score >= 0.60 ? 'medium' : 
-                              incident.confidence_score > 0 ? 'low' : 'insufficient'
-                            )}`} style={{ width: 'fit-content', fontSize: '0.7rem' }}>
-                              {incident.confidence_score >= 0.85 ? 'HIGH' : 
-                               incident.confidence_score >= 0.60 ? 'MEDIUM' : 
-                               incident.confidence_score > 0 ? 'LOW' : 'INSUFFICIENT'}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                            <span
+                              className={`badge ${getConfidenceBadgeClass(
+                                incident.confidence_score >= 0.85
+                                  ? 'high'
+                                  : incident.confidence_score >= 0.6
+                                  ? 'medium'
+                                  : incident.confidence_score > 0
+                                  ? 'low'
+                                  : 'insufficient'
+                              )}`}
+                            >
+                              {incident.confidence_score >= 0.85
+                                ? 'HIGH'
+                                : incident.confidence_score >= 0.6
+                                ? 'MEDIUM'
+                                : incident.confidence_score > 0
+                                ? 'LOW'
+                                : 'INSUFFICIENT'}
                             </span>
                             <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }} className="mono">
                               {Math.round(incident.confidence_score * 100)}/100
@@ -115,9 +130,11 @@ const History = () => {
                           <span style={{ color: 'var(--text-muted)' }}>—</span>
                         )}
                       </td>
-                      <td>{formatDate(incident.createdAt)}</td>
+                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>{formatDate(incident.createdAt)}</td>
                       <td>
-                        <Link to={`/incidents/${incident.id}`} style={{ color: 'var(--accent)' }}>View</Link>
+                        <Link to={`/incidents/${incident.id}`} style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                          View →
+                        </Link>
                       </td>
                     </tr>
                   ))

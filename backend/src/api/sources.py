@@ -259,7 +259,7 @@ async def register_loki(
     return {"id": str(new_source.id)}
 
 @router.get("")
-async def list_sources(
+def list_sources(
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)
 ):
@@ -267,7 +267,7 @@ async def list_sources(
     result = []
     for s in sources:
         safe_config = {}
-        if s.config and "encrypted_data" in s.config:
+        if s.type in ("github", "github_actions", "static_log") and s.config and "encrypted_data" in s.config:
             try:
                 dec = decrypt_dict(s.config["encrypted_data"])
                 if s.type in ("github", "github_actions"):
@@ -291,7 +291,7 @@ async def list_sources(
     return result
 
 @router.delete("/{source_id}")
-async def disconnect_source(
+def disconnect_source(
     source_id: str,
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)
@@ -305,7 +305,7 @@ async def disconnect_source(
     return {"status": "success"}
 
 @router.post("/{source_id}/test")
-async def test_source_connection(
+def test_source_connection(
     source_id: str,
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)
@@ -338,20 +338,23 @@ async def test_source_connection(
     return {"healthy": True, "message": "Connected"}
 
 @router.get("/readiness")
-async def get_readiness(
+def get_readiness(
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)
 ):
-    sources = db.query(DBSource).filter(DBSource.project_id == project.id, DBSource.status == "connected").all()
-    cats = [s.category for s in sources]
+    cats = {
+        cat for (cat,) in db.query(DBSource.category)
+        .filter(DBSource.project_id == project.id, DBSource.status == "connected")
+        .distinct()
+        .all()
+    }
     
     has_code = "code" in cats
     has_logs = "logs" in cats
     has_db = "databases" in cats
     has_external = "external_services" in cats
     
-    history_count = db.query(Incident).filter(Incident.project_id == project.id).count()
-    has_history = history_count > 0
+    has_history = db.query(Incident.id).filter(Incident.project_id == project.id).first() is not None
     
     score = 0
     if has_code: score += 25

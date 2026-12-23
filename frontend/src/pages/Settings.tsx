@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSettings, updateSettings, testLlmConnection, clearTenantData, getUsage } from '../lib/api';
 import { CheckCircle2, XCircle, Shield, AlertTriangle, Database, Lock, Users, Activity, Trash2, Key, Server } from 'lucide-react';
 
@@ -34,33 +35,34 @@ const Settings = () => {
   const [isClearing, setIsClearing] = useState(false);
   const [showClearModal, setShowClearModal] = useState(false);
   
-  const [usage, setUsage] = useState({ daily_used: 0, daily_limit: 10, active_used: 0, active_limit: 2 });
-  const [loading, setLoading] = useState(true);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  const fetchSettings = async () => {
-    try {
-      setSettingsError(null);
-      const [data, usageData] = await Promise.all([getSettings(), getUsage()]);
-      if (data.provider) setProvider(data.provider);
-      if (data.model) setModel(data.model);
-      setGeminiKey("");
-      if (data.ollama_base_url) setOllamaUrl(data.ollama_base_url);
-            if (data.ollama_model) setOllamaModel(data.ollama_model);
-      setHasByokKey(!!data.has_byok_key);
-      if (data.supported_gemini_models) setSupportedGeminiModels(data.supported_gemini_models);
-      if (data.supported_ollama_models) setSupportedOllamaModels(data.supported_ollama_models);
-      setUsage(usageData);
-    } catch (error: unknown) {
-      setSettingsError('Unable to load settings. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { data: settingsData, isLoading: settingsLoading, isError: settingsIsError } = useQuery({
+    queryKey: ['settings'],
+    queryFn: getSettings,
+    staleTime: 60_000,
+  });
+
+  const { data: usageData } = useQuery({
+    queryKey: ['usage'],
+    queryFn: getUsage,
+    staleTime: 30_000,
+  });
+
+  const usage = usageData || { daily_used: 0, daily_limit: 10, active_used: 0, active_limit: 2 };
+  const settingsError = settingsIsError ? 'Unable to load settings. Please try again.' : null;
 
   useEffect(() => {
-    fetchSettings();
-  }, []);
+    if (!settingsData) return;
+    if (settingsData.provider) setProvider(settingsData.provider);
+    if (settingsData.model) setModel(settingsData.model);
+    setGeminiKey("");
+    if (settingsData.ollama_base_url) setOllamaUrl(settingsData.ollama_base_url);
+    if (settingsData.ollama_model) setOllamaModel(settingsData.ollama_model);
+    setHasByokKey(!!settingsData.has_byok_key);
+    if (settingsData.supported_gemini_models) setSupportedGeminiModels(settingsData.supported_gemini_models);
+    if (settingsData.supported_ollama_models) setSupportedOllamaModels(settingsData.supported_ollama_models);
+  }, [settingsData]);
 
   const handleSaveProvider = async (removeKey: boolean = false) => {
     setIsSaving(true);
@@ -75,7 +77,7 @@ const Settings = () => {
         remove_key: removeKey
       });
       setSaveMessage({type: 'success', text: "Settings saved successfully."});
-      await fetchSettings();
+      await queryClient.invalidateQueries({ queryKey: ['settings'] });
     } catch (error: unknown) {
       setSaveMessage({type: 'error', text: `Failed to save settings: ${getErrorMsg(error)}`});
     }
@@ -115,16 +117,24 @@ const Settings = () => {
     setIsClearing(false);
   };
 
-  if (loading) return <div className="p-8 text-secondary">Loading settings...</div>;
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto' }}>
+    <div>
       <header className="page-header">
-        <h1 className="page-title">Settings</h1>
-        <p className="page-subtitle">Manage AI providers, view limits, and configure tenant security.</p>
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-subtitle">Manage AI providers, view usage limits, and configure tenant security.</p>
+        </div>
+        {settingsLoading && (
+          <span className="badge info">Syncing settings...</span>
+        )}
       </header>
-      
-      <div className="page-content" style={{ display: 'flex', flexDirection: 'column', gap: '2rem', paddingBottom: '3rem' }}>
+
+      <div className="page-content" style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem', paddingBottom: '2rem' }}>
+        {settingsError && (
+          <div style={{ padding: '0.9rem 1rem', borderRadius: '12px', background: 'rgba(248, 113, 113, 0.1)', border: '1px solid rgba(248, 113, 113, 0.3)', color: '#FCA5A5' }}>
+            {settingsError}
+          </div>
+        )}
         
         {/* AI PROVIDER */}
         <div className="card">
@@ -132,28 +142,34 @@ const Settings = () => {
             <Activity size={20} className="text-accent" /> AI Provider
           </h2>
           
-          <div style={{ display: 'flex', gap: '2rem', marginBottom: '1.5rem' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-              <input 
-                type="radio" 
-                name="provider" 
-                value="gemini" 
-                checked={provider === 'gemini'} 
-                onChange={() => setProvider('gemini')} 
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
+            <label
+              className={`tag-chip ${provider === 'gemini' ? 'selected-green' : ''}`}
+              style={{ cursor: 'pointer', padding: '0.65rem 1.1rem' }}
+            >
+              <input
+                type="radio"
+                name="provider"
+                value="gemini"
+                checked={provider === 'gemini'}
+                onChange={() => setProvider('gemini')}
                 style={{ accentColor: 'var(--accent)' }}
               />
-              <span style={{ fontWeight: provider === 'gemini' ? 600 : 400 }}>Google Gemini (Default)</span>
+              <span style={{ fontWeight: provider === 'gemini' ? 600 : 500 }}>Google Gemini (Default)</span>
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-              <input 
-                type="radio" 
-                name="provider" 
-                value="ollama" 
-                checked={provider === 'ollama'} 
-                onChange={() => setProvider('ollama')} 
-                style={{ accentColor: 'var(--accent)' }}
+            <label
+              className={`tag-chip ${provider === 'ollama' ? 'selected-purple' : ''}`}
+              style={{ cursor: 'pointer', padding: '0.65rem 1.1rem' }}
+            >
+              <input
+                type="radio"
+                name="provider"
+                value="ollama"
+                checked={provider === 'ollama'}
+                onChange={() => setProvider('ollama')}
+                style={{ accentColor: 'var(--accent-purple)' }}
               />
-              <span style={{ fontWeight: provider === 'ollama' ? 600 : 400 }}>Ollama (Local)</span>
+              <span style={{ fontWeight: provider === 'ollama' ? 600 : 500 }}>Ollama (Local)</span>
             </label>
           </div>
 

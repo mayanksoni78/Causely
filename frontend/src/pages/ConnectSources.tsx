@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useProject } from '../contexts/ProjectContext';
 import type { DragEvent as ReactDragEvent } from 'react';
 import { getSources, createSource, getReadiness, deleteSource, testConnection } from '../lib/api';
@@ -36,17 +37,15 @@ import { GitBranch, Database, FileText, Search, Activity, Zap, Cloud, Plus, Hist
 
 const ConnectSources = () => {
   const { currentProject } = useProject();
-  const [sources, setSources] = useState<Source[]>([]);
-  const [readiness, setReadiness] = useState<Readiness | null>(null);
-  const [loading, setLoading] = useState(true);
-  
+  const queryClient = useQueryClient();
+
   const [showModal, setShowModal] = useState<string | null>(null);
   const [formData, setFormData] = useState<SourceFormData>({});
   const [submitError, setSubmitError] = useState('');
   const [submitLoading, setSubmitLoading] = useState(false);
   const [addIntegrationModal, setAddIntegrationModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -54,24 +53,31 @@ const ConnectSources = () => {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{message: string, type: 'success' | 'error'} | null>(null);
-  const [pageError, setPageError] = useState<string | null>(null);
+
+  const { data: sources = [], isLoading: sourcesLoading, isError: sourcesError } = useQuery<Source[]>({
+    queryKey: ['sources', currentProject?.id],
+    queryFn: getSources,
+    enabled: !!currentProject?.id,
+    staleTime: 60_000,
+  });
+
+  const { data: readiness = null, isLoading: readinessLoading, isError: readinessError } = useQuery<Readiness>({
+    queryKey: ['readiness', currentProject?.id],
+    queryFn: getReadiness,
+    enabled: !!currentProject?.id,
+    staleTime: 60_000,
+  });
+
+  const loading = sourcesLoading || readinessLoading;
+  const pageError = sourcesError || readinessError ? 'Failed to load sources or readiness data.' : null;
 
   const refreshData = async () => {
-    setLoading(true);
-    setPageError(null);
-    return Promise.all([getSources(), getReadiness()]).then(([srcs, readys]) => {
-      setSources(srcs);
-      setReadiness(readys);
-      setLoading(false);
-    }).catch(() => {
-      setPageError('Failed to load sources or readiness data.');
-      setLoading(false);
-    });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['sources', currentProject?.id] }),
+      queryClient.invalidateQueries({ queryKey: ['readiness', currentProject?.id] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats', currentProject?.id] }),
+    ]);
   };
-
-  useEffect(() => {
-    if (currentProject?.id) refreshData();
-  }, [currentProject?.id]);
 
   const handleConnect = async (type: string) => {
     setSubmitError('');
@@ -111,8 +117,9 @@ const ConnectSources = () => {
     setDeletingId(id);
     try {
       await deleteSource(id);
-      setSources(prev => prev.filter(s => s.id !== id));
-      getReadiness().then(setReadiness).catch(console.error);
+      queryClient.setQueryData<Source[]>(['sources', currentProject?.id], (prev = []) => prev.filter(s => s.id !== id));
+      queryClient.invalidateQueries({ queryKey: ['readiness', currentProject?.id] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats', currentProject?.id] });
     } catch (error: unknown) {
       setActionFeedback({ message: getErrorMsg(error), type: "error" });
     } finally {
@@ -191,11 +198,11 @@ const ConnectSources = () => {
     const statusColor = getStatusColor(statusClass);
 
     return (
-      <div key={type} className="card bg-gray-900 border-gray-800" style={{ border: isConfigured || isBuiltIn ? '1px solid var(--accent)' : '1px solid var(--border-color)', position: 'relative', overflow: 'hidden' }}>
+      <div key={type} className="card card-interactive" style={{ border: isConfigured || isBuiltIn ? '1px solid rgba(117, 214, 160, 0.45)' : '1px solid var(--border-color)', position: 'relative', overflow: 'hidden' }}>
         {(isConfigured || isBuiltIn) && <div style={{ position: 'absolute', top: 0, left: 0, width: '4px', height: '100%', backgroundColor: statusColor }} />}
         
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-          <div style={{ padding: '0.75rem', background: 'var(--bg-main)', borderRadius: '0.5rem', color: isConfigured || isBuiltIn ? 'var(--accent)' : 'var(--text-secondary)' }}>
+          <div style={{ padding: '0.75rem', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', color: isConfigured || isBuiltIn ? 'var(--accent)' : 'var(--text-secondary)' }}>
             {icon}
           </div>
           <div style={{ flex: 1 }}>
@@ -210,13 +217,13 @@ const ConnectSources = () => {
             {sourceInfo && sourceInfo.config && sourceInfo.type === 'github' && (
                 <div style={{ marginBottom: '1rem', fontSize: '0.85rem' }}>
                   <span className="text-secondary">Repository: </span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>{sourceInfo.config.repo_url?.replace('https://github.com/', '')}</span>
+                  <span style={{ fontFamily: 'var(--font-mono)' }}>{typeof sourceInfo.config.repo_url === 'string' ? sourceInfo.config.repo_url.replace('https://github.com/', '') : ''}</span>
                 </div>
             )}
             
             {sourceInfo && sourceInfo.type === 'static_log' && sourceInfo.config && (
                 <div style={{ marginBottom: '1rem', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                  <div><span className="text-secondary">Filename:</span> {sourceInfo.config.filename}</div>
+                  <div><span className="text-secondary">Filename:</span> {String(sourceInfo.config.filename ?? '')}</div>
                   <div><span className="text-secondary">Size:</span> {((sourceInfo.config?.size as number) / 1024).toFixed(1)} KB</div>
                   {capabilities && capabilities.find(c => c.startsWith('indexed_chunks:')) && (
                       <div><span className="text-secondary">Chunks Indexed:</span> {capabilities.find(c => c.startsWith('indexed_chunks:'))?.split(':')[1]}</div>

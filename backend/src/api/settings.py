@@ -36,7 +36,7 @@ class ClearDataRequest(BaseModel):
     confirmation: str
 
 @router.post("")
-async def update_settings(
+def update_settings(
     payload: SettingsUpdate,
     db: Session = Depends(get_db),
     user: DBUser = Depends(get_current_user)
@@ -68,7 +68,7 @@ async def update_settings(
     return {"status": "success", "message": "Settings updated"}
 
 @router.get("")
-async def get_settings(
+def get_settings(
     db: Session = Depends(get_db),
     user: DBUser = Depends(get_current_user)
 ):
@@ -120,23 +120,22 @@ async def test_llm_connection(
         raise HTTPException(status_code=502, detail="Unable to connect to the configured LLM provider.")
 
 @router.get("/usage")
-async def get_usage(
+def get_usage(
     db: Session = Depends(get_db),
     user: DBUser = Depends(get_current_user)
 ):
     from datetime import datetime, timezone
+    from sqlalchemy import func, case
     today = datetime.now(timezone.utc).date()
     start_of_day = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
-    
-    daily_count = db.query(Incident).filter(
-        Incident.tenant_id == user.tenant_id,
-        Incident.created_at >= start_of_day
-    ).count()
-    
-    active_count = db.query(Incident).filter(
-        Incident.tenant_id == user.tenant_id,
-        Incident.status.in_(["queued", "investigating"])
-    ).count()
+
+    row = db.query(
+        func.count(case((Incident.created_at >= start_of_day, 1))).label("daily_count"),
+        func.count(case((Incident.status.in_(["queued", "investigating"]), 1))).label("active_count"),
+    ).filter(Incident.tenant_id == user.tenant_id).one()
+
+    daily_count = row.daily_count or 0
+    active_count = row.active_count or 0
     
     return {
         "daily_used": daily_count,

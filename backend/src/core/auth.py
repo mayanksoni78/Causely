@@ -78,20 +78,24 @@ def get_current_project(
     if not project_id:
         raise HTTPException(status_code=400, detail="X-Project-ID header is missing")
 
-    project = db.query(Project).filter(Project.id == project_id, Project.tenant_id == user.tenant_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-
-    membership = db.query(ProjectMember).filter(
-        ProjectMember.project_id == project.id,
-        ProjectMember.user_id == user.id
-    ).first()
-
-    if not membership:
+    row = (
+        db.query(Project, ProjectMember.role)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .filter(
+            Project.id == project_id,
+            Project.tenant_id == user.tenant_id,
+            ProjectMember.user_id == user.id,
+        )
+        .first()
+    )
+    if not row:
+        exists = db.query(Project.id).filter(Project.id == project_id, Project.tenant_id == user.tenant_id).first()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Project not found")
         raise HTTPException(status_code=403, detail="Not authorized to access this project")
 
-    # Attach the membership role to the project object temporarily for convenience downstream
-    project.current_user_role = membership.role
+    project, role = row
+    project.current_user_role = role
     return project
 
 def require_role(roles: list[str]):

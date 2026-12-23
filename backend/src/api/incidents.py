@@ -75,7 +75,7 @@ def run_investigation_sync(incident_id: str, tenant_id: str, project_id: str, de
         db.close()
 
 @router.post("")
-async def create_incident(
+def create_incident(
     payload: IncidentCreate, 
     background_tasks: BackgroundTasks, 
     db: Session = Depends(get_db),
@@ -127,33 +127,36 @@ async def create_incident(
     return {"id": str(incident_id), "status": "investigating"}
 
 @router.get("/stats")
-async def get_dashboard_stats(
+def get_dashboard_stats(
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)
 ):
-    from sqlalchemy import func
+    from sqlalchemy import func, case
     from src.models.domain import Source
-    
-    total = db.query(Incident).filter(Incident.project_id == project.id).count()
-    resolved = db.query(Incident).filter(
-        Incident.project_id == project.id, 
-        Incident.status.in_(["completed", "failed", "insufficient_evidence"])
-    ).count()
+
+    stats_row = db.query(
+        func.count(Incident.id).label("total"),
+        func.count(
+            case((Incident.status.in_(["completed", "failed", "insufficient_evidence"]), 1))
+        ).label("resolved"),
+        func.avg(
+            case((
+                (Incident.status == "completed") & (Incident.confidence_score.isnot(None)),
+                Incident.confidence_score,
+            ))
+        ).label("avg_conf"),
+    ).filter(Incident.project_id == project.id).one()
+
+    total = stats_row.total or 0
+    resolved = stats_row.resolved or 0
     active = total - resolved
-    
-    completed_with_score = db.query(Incident).filter(
-        Incident.project_id == project.id,
-        Incident.status == "completed",
-        Incident.confidence_score.isnot(None)
-    ).all()
-    
-    avg_conf = 0
-    if completed_with_score:
-        avg_conf = sum([inc.confidence_score for inc in completed_with_score]) / len(completed_with_score)
-        
-    sources_count = db.query(Source).filter(Source.project_id == project.id, Source.status == "connected").count()
-    
-    # Simple logic for text representation of confidence
+    avg_conf = float(stats_row.avg_conf) if stats_row.avg_conf is not None else 0
+
+    sources_count = db.query(func.count(Source.id)).filter(
+        Source.project_id == project.id,
+        Source.status == "connected"
+    ).scalar() or 0
+
     avg_conf_level = "None"
     if avg_conf > 0:
         if avg_conf >= 0.85:
@@ -162,7 +165,7 @@ async def get_dashboard_stats(
             avg_conf_level = "Medium"
         else:
             avg_conf_level = "Low"
-    
+
     return {
         "total_incidents": total,
         "completed_investigations": resolved,
@@ -173,24 +176,37 @@ async def get_dashboard_stats(
     }
 
 @router.get("")
-async def list_incidents(
+def list_incidents(
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)
 ):
-    incidents = db.query(Incident).filter(Incident.project_id == project.id).order_by(Incident.created_at.desc()).all()
+    rows = (
+        db.query(
+            Incident.id,
+            Incident.title,
+            Incident.status,
+            Incident.confidence_level,
+            Incident.confidence_score,
+            Incident.created_at,
+        )
+        .filter(Incident.project_id == project.id)
+        .order_by(Incident.created_at.desc())
+        .all()
+    )
     return [
         {
-            "id": str(inc.id), 
-            "title": inc.title, 
-            "status": inc.status, 
-            "confidence_level": inc.confidence_level,
-            "confidence_score": inc.confidence_score,
-            "createdAt": inc.created_at.isoformat() if inc.created_at else None
-        } for inc in incidents
+            "id": str(row.id),
+            "title": row.title,
+            "status": row.status,
+            "confidence_level": row.confidence_level,
+            "confidence_score": row.confidence_score,
+            "createdAt": row.created_at.isoformat() if row.created_at else None
+        }
+        for row in rows
     ]
 
 @router.get("/{id}")
-async def get_incident(
+def get_incident(
     id: str, 
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)
@@ -215,7 +231,7 @@ async def get_incident(
     }
 
 @router.get("/{id}/trace")
-async def get_incident_trace(
+def get_incident_trace(
     id: str, 
     db: Session = Depends(get_db),
     project: Project = Depends(get_current_project)

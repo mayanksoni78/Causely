@@ -13,6 +13,12 @@ if not DATABASE_URL:
         "Set DATABASE_URL to the Supabase PostgreSQL connection string."
     )
 
+# SQLAlchemy 2.1+ defaults `postgresql://` to psycopg3; normalize to installed psycopg2 driver.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgres://"):]
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgresql://"):]
+
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,

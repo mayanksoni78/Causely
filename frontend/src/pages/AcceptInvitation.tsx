@@ -1,8 +1,8 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { getInvitation, acceptInvitation } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { Hexagon } from 'lucide-react';
+import { CauselyMark } from '../components/BrandLogo';
 
 const AcceptInvitation = () => {
   const { token } = useParams<{ token: string }>();
@@ -44,7 +44,9 @@ const AcceptInvitation = () => {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: 'var(--bg-main)' }}>
       <div className="card" style={{ width: '100%', maxWidth: '400px', textAlign: 'center', padding: '2rem' }}>
-        <Hexagon size={48} color="var(--accent)" style={{ margin: '0 auto 1.5rem' }} />
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1.5rem' }}>
+          <CauselyMark size={48} variant="app-icon" />
+        </div>
         
         {error ? (
           <>
